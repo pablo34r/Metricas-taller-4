@@ -645,6 +645,76 @@ const firebaseConfig = {
 };
 let projects = [];
 
+// Modelos de Calidad y pesos
+const QUALITY_MODELS = {
+  ISO25010: {
+    name: "ISO/IEC 25010",
+    weights: {
+      coverage: 0.25,        // fiabilidad / pruebas
+      complexity: 0.20,      // mantenibilidad
+      defectDensity: 0.25,   // calidad interna
+      mttr: 0.15,            // mantenibilidad
+      productivity: 0.15
+    }
+  },
+
+  McCall: {
+    name: "McCall",
+    weights: {
+      defectDensity: 0.30,   // corrección
+      coverage: 0.15,        // pruebas
+      complexity: 0.15,      // mantenibilidad
+      productivity: 0.25,    // eficiencia
+      mttr: 0.15
+    }
+  },
+
+  Boehm: {
+    name: "Boehm",
+    weights: {
+      coverage: 0.20,
+      complexity: 0.30,      // énfasis fuerte en mantenibilidad
+      defectDensity: 0.20,
+      productivity: 0.10,
+      mttr: 0.20
+    }
+  },
+
+  CMMI: {
+    name: "CMMI",
+    weights: {
+      productivity: 0.35,    // procesos
+      mttr: 0.25,
+      defectDensity: 0.20,
+      coverage: 0.10,
+      complexity: 0.10
+    }
+  }
+};
+
+function calculateQualityByModel(metrics, standard) {
+  const model = QUALITY_MODELS[standard];
+  if (!model) return null;
+
+  let score = 0;
+
+  // Normalizaciones simples (0–100)
+  const normalized = {
+    coverage: metrics.coverage,
+    complexity: Math.max(0, 100 - metrics.complexity * 5),
+    defectDensity: Math.max(0, 100 - metrics.defectDensity * 40),
+    productivity: Math.min(100, metrics.productivity * 5),
+    mttr: Math.max(0, 100 - metrics.mttr / 2)
+  };
+
+  for (const key in model.weights) {
+    score += (normalized[key] || 0) * model.weights[key];
+  }
+
+  return Math.round(score);
+}
+
+
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
@@ -834,7 +904,7 @@ document.getElementById('metricsForm').addEventListener('submit', async function
 window.deleteProject = deleteProject;
 
 
-        function showAnalysis() {
+        async function showAnalysis() {
             const projectId = document.getElementById('analysisProject').value;
 
             const project = projects.find(p => p.id === projectId);
@@ -846,7 +916,35 @@ window.deleteProject = deleteProject;
             }
             
             const m = project.metrics;
-            
+
+            const modelScore = calculateQualityByModel(m, project.standard);
+
+let modelLevel = "Excelente";
+let modelColor = "success";
+
+if (modelScore < 50) {
+  modelLevel = "Crítico";
+  modelColor = "danger";
+} else if (modelScore < 70) {
+  modelLevel = "Aceptable";
+  modelColor = "warning";
+}
+
+            async function getAIAnalysis(metrics) {
+  const response = await fetch("http://localhost:3000/ai-analysis", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+  metrics,
+  standard: project.standard})
+  });
+
+  const data = await response.json();
+  return data.analysis;
+}
+
+
+
             // Quality Assessment
             let qualityLevel = 'Excelente';
             let qualityColor = 'success';
@@ -868,34 +966,40 @@ window.deleteProject = deleteProject;
             else if (m.complexity > 5) complexityLevel = 'Media';
             
             container.innerHTML = `
-                <div class="alert alert-${qualityColor}">
-                    <strong>Evaluación de Calidad:</strong> ${qualityLevel}
-                </div>
-                
-                <div class="metric-grid">
-                    <div class="metric-box">
-                        <h5>Densidad de Defectos</h5>
-                        <div class="value">${m.defectDensity}</div>
-                        <small>defectos/1000 LOC</small>
-                    </div>
-                    <div class="metric-box">
-                        <h5>Productividad</h5>
-                        <div class="value">${m.productivity}</div>
-                        <small>LOC/hora</small>
-                    </div>
-                    <div class="metric-box">
-                        <h5>Cobertura</h5>
-                        <div class="value">${m.coverage}%</div>
-                        <small>del código</small>
-                    </div>
-                    <div class="metric-box">
-                        <h5>Complejidad</h5>
-                        <div class="value">${m.complexity}</div>
-                        <small>${complexityLevel}</small>
-                    </div>
-                </div>
-                
-                <h4 style="margin: 25px 0 15px; color: var(--dark);">🎯 Recomendaciones</h4>
+  <div class="alert alert-${modelColor}">
+  <strong>Modelo de Calidad (${project.standard}):</strong>
+  ${modelLevel} (${modelScore}/100)
+</div>
+
+  <div class="metric-grid">
+    <div class="metric-box">
+      <h5>Densidad de Defectos</h5>
+      <div class="value">${m.defectDensity}</div>
+      <small>defectos/1000 LOC</small>
+    </div>
+    <div class="metric-box">
+      <h5>Productividad</h5>
+      <div class="value">${m.productivity}</div>
+      <small>LOC/hora</small>
+    </div>
+    <div class="metric-box">
+      <h5>Cobertura</h5>
+      <div class="value">${m.coverage}%</div>
+      <small>del código</small>
+    </div>
+    <div class="metric-box">
+      <h5>Complejidad</h5>
+      <div class="value">${m.complexity}</div>
+      <small>${complexityLevel}</small>
+    </div>
+  </div>
+
+  <h4 style="margin: 25px 0 15px; color: var(--dark);">🤖 Análisis Inteligente (IA)</h4>
+  <div class="metric-item" id="aiAnalysis">
+    <p>Analizando métricas con IA...</p>
+  </div>
+
+  <h4 style="margin: 25px 0 15px; color: var(--dark);">🎯 Recomendaciones</h4>
                 <div class="metric-item">
                     <h4>Mantenibilidad</h4>
                     <p>${m.complexity > 10 ? 
@@ -920,8 +1024,19 @@ window.deleteProject = deleteProject;
                     }</p>
                 </div>
             `;
+            try {
+    const aiText = await getAIAnalysis(m);
+    document.getElementById("aiAnalysis").innerHTML = `<p>${aiText}</p>`;
+  } catch (error) {
+    document.getElementById("aiAnalysis").innerHTML =
+      "<p>⚠️ No se pudo obtener el análisis IA.</p>";
+  }
         }
+
+        
+
         window.showAnalysis = showAnalysis;
+        
         
 
         function showAlert(message, type) {
